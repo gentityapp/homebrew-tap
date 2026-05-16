@@ -11,6 +11,9 @@
 # committing.
 #
 # Idempotent: safe to re-run for the same version.
+#
+# Compatibility: avoids `declare -A` so this runs on macOS's stock
+# bash 3.2 as well as any recent Linux bash.
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -27,33 +30,45 @@ if [ ! -f "$FORMULA" ]; then
   exit 1
 fi
 
-# Fetch sha256 sums (each file is "<hex>  <filename>\n")
-declare -A SUMS
-for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64; do
-  url="https://github.com/${REPO}/releases/download/v${VERSION}/gentity-${target}.sha256"
-  echo ":: fetching $url"
-  SUMS[$target]=$(curl -fsSL "$url" | awk '{print $1}')
-  if [ -z "${SUMS[$target]}" ]; then
+fetch_sum() {
+  # $1 = target (e.g. darwin-arm64). Echoes the sha256 hex on stdout.
+  local target="$1"
+  local url="https://github.com/${REPO}/releases/download/v${VERSION}/gentity-${target}.sha256"
+  echo ":: fetching $url" >&2
+  local sum
+  sum="$(curl -fsSL "$url" | awk '{print $1}')"
+  if [ -z "$sum" ]; then
     echo "error: empty sha256 for $target. Does v${VERSION} exist on GitHub?" >&2
     exit 1
   fi
-done
+  printf '%s' "$sum"
+}
 
-# Rewrite version
-sed -i.bak -E "s/^( +)version \"[^\"]+\"/\1version \"${VERSION}\"/" "$FORMULA"
+SUM_DARWIN_ARM64="$(fetch_sum darwin-arm64)"
+SUM_DARWIN_X64="$(fetch_sum darwin-x64)"
+SUM_LINUX_X64="$(fetch_sum linux-x64)"
+SUM_LINUX_ARM64="$(fetch_sum linux-arm64)"
 
-# Rewrite each sha256 line. Each appears exactly once per OS/arch block;
-# we use the preceding `gentity-<target>` URL line as an anchor so the
-# substitution can't accidentally hit the wrong sha (perl multi-line).
-python3 - <<PY
-import re, pathlib
-p = pathlib.Path("${FORMULA}")
+# Rewrite the formula in-place. We use Python rather than sed because
+# multi-line anchored substitution (sha256 line that follows the
+# matching gentity-<target> url) is awkward to express portably in
+# BSD vs GNU sed.
+SUM_DARWIN_ARM64="$SUM_DARWIN_ARM64" \
+SUM_DARWIN_X64="$SUM_DARWIN_X64" \
+SUM_LINUX_X64="$SUM_LINUX_X64" \
+SUM_LINUX_ARM64="$SUM_LINUX_ARM64" \
+VERSION="$VERSION" \
+FORMULA="$FORMULA" \
+python3 - <<'PY'
+import os, re, pathlib, sys
+p = pathlib.Path(os.environ["FORMULA"])
 text = p.read_text()
+text = re.sub(r'(^( +)version ")[^"]+(")', rf'\g<1>{os.environ["VERSION"]}\g<3>', text, flags=re.MULTILINE)
 sums = {
-  "darwin-arm64": "${SUMS[darwin-arm64]}",
-  "darwin-x64":   "${SUMS[darwin-x64]}",
-  "linux-arm64":  "${SUMS[linux-arm64]}",
-  "linux-x64":    "${SUMS[linux-x64]}",
+  "darwin-arm64": os.environ["SUM_DARWIN_ARM64"],
+  "darwin-x64":   os.environ["SUM_DARWIN_X64"],
+  "linux-arm64":  os.environ["SUM_LINUX_ARM64"],
+  "linux-x64":    os.environ["SUM_LINUX_X64"],
 }
 for target, sha in sums.items():
   pattern = re.compile(
@@ -62,12 +77,10 @@ for target, sha in sums.items():
   )
   new = pattern.sub(rf'\g<1>{sha}\g<2>', text)
   if new == text:
-    raise SystemExit(f"failed to update sha256 for {target} — formula structure changed?")
+    sys.exit(f"failed to update sha256 for {target} — formula structure changed?")
   text = new
 p.write_text(text)
 PY
-
-rm -f "${FORMULA}.bak"
 
 echo
 echo ":: diff:"

@@ -17,28 +17,28 @@
 class Gentity < Formula
   desc "Spin up isolated AI agent compute from your terminal"
   homepage "https://gentity.ai"
-  version "0.0.2"
+  version "0.0.3"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/gentityapp/cli/releases/download/v#{version}/gentity-darwin-arm64"
-      sha256 "a866e08c111583b1e9913dac6e356e62670fba74b44d7257eed630555d8f38ec"
+      sha256 "0f687b5a0cb3f11c289268b1edd204e088753eebe56dfcd532b9933bee109e99"
     end
     on_intel do
       url "https://github.com/gentityapp/cli/releases/download/v#{version}/gentity-darwin-x64"
-      sha256 "43f9bcb0423efeb519be288e536cf41ff7384048c5253c838bc17180236db665"
+      sha256 "895f4278a2905b5a4aca030e6500713a719b985222d51d8c9e45e7a93a8f83ee"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/gentityapp/cli/releases/download/v#{version}/gentity-linux-arm64"
-      sha256 "eb980831d727f73007782dc2d7ef70af40df60d20017351c4959f99ff3612ef2"
+      sha256 "d9a591812c4aaab18eff067a1ad146a63049b2834d854c2967393ec41ea8e7a9"
     end
     on_intel do
       url "https://github.com/gentityapp/cli/releases/download/v#{version}/gentity-linux-x64"
-      sha256 "534334c2522f442a04feb6e2e3f827dd10311d4f23f2d854fa41b01c0ffea5e1"
+      sha256 "300b8dbfe782dc7ebf4e4efdf30ecf2e079c9222456ebaf7a1083be76a308edd"
     end
   end
 
@@ -49,6 +49,13 @@ class Gentity < Formula
     binary = Dir["*"].find { |f| File.file?(f) && File.executable?(f) }
     binary ||= Dir["*"].first
     bin.install binary => "gentity"
+
+    # Shell completions. `gentity completion <shell>` prints the script;
+    # this helper invokes it for each supported shell and drops the output
+    # into Homebrew's standard completion paths so they get picked up
+    # automatically on bash-completion / zsh / fish sessions.
+    # See https://docs.brew.sh/Formula-Cookbook#shell-completions
+    generate_completions_from_executable(bin/"gentity", "completion")
   end
 
   test do
